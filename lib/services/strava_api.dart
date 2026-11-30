@@ -155,4 +155,9 @@ class StravaApi {
   static Future<void> ativarPremiumTeste() async {
     await _request('/api/premium/test', method: 'POST', body: const {});
   }
+
+  static Future<Map<String, dynamic>> resumoPremium() async {
+    final response = await _request('/api/premium/summary');
+    return Map<String, dynamic>.from(response['data'] ?? const {});
+  }
 }

@@ -6,6 +6,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../services/strava_api.dart';
 import 'home_page.dart';
@@ -17,7 +18,8 @@ class ActiveRidePage extends StatefulWidget {
   State<ActiveRidePage> createState() => _ActiveRidePageState();
 }
 
-class _ActiveRidePageState extends State<ActiveRidePage> {
+class _ActiveRidePageState extends State<ActiveRidePage>
+    with WidgetsBindingObserver {
   final Stopwatch _stopwatch = Stopwatch();
   final MapController _mapController = MapController();
   Timer? _timer;
@@ -34,8 +36,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   bool _loadingBikes = true;
   bool _rideStarted = false;
   bool _mapReady = false;
-  bool _backgroundLocationEnabled = false;
   bool _premium = false;
+  bool _backgroundLocationGranted = false;
   String? _gpsError;
   double _distanceMeters = 0;
   int _movingMilliseconds = 0;
@@ -56,14 +58,13 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
         accuracy: LocationAccuracy.bestForNavigation,
         distanceFilter: 5,
         intervalDuration: const Duration(seconds: 2),
-        foregroundNotificationConfig: _backgroundLocationEnabled
-            ? const ForegroundNotificationConfig(
-                notificationTitle: 'Viagem Moto Ride em andamento',
-                notificationText: 'Registrando sua localização e percurso.',
-                notificationChannelName: 'Rastreamento de viagem',
-                setOngoing: true,
-              )
-            : null,
+        foregroundNotificationConfig: const ForegroundNotificationConfig(
+          notificationTitle: 'Viagem Moto Ride em andamento',
+          notificationText: 'Registrando sua localização e percurso.',
+          notificationChannelName: 'Rastreamento de viagem',
+          enableWakeLock: true,
+          setOngoing: true,
+        ),
       );
     }
     return const LocationSettings(
@@ -75,9 +76,10 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadBikes();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _prepareLocation(requestBackground: false).then((ready) async {
+      _prepareLocation().then((ready) async {
         if (!ready || !mounted) return;
         try {
           final position = await Geolocator.getCurrentPosition(
@@ -99,6 +101,101 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
           })
           .catchError((_) {});
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      _refreshBackgroundLocationPermission();
+    }
+  }
+
+  Future<void> _refreshBackgroundLocationPermission() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    final status = await Permission.locationAlways.status;
+    if (mounted) setState(() => _backgroundLocationGranted = status.isGranted);
+  }
+
+  Future<bool> _requestBackgroundLocationPermission() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return true;
+
+    var status = await Permission.locationAlways.status;
+    if (status.isGranted) {
+      if (mounted) setState(() => _backgroundLocationGranted = true);
+      return true;
+    }
+
+    if (!mounted) return false;
+    final continueToSettings = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Permitir localização em segundo plano'),
+        content: const Text(
+          'Para continuar registrando a viagem com a tela bloqueada ou o app minimizado, o Android precisa permitir “Permitir o tempo todo”. O Moto Ride usa sua localização somente durante uma viagem iniciada por você.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Agora não'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Continuar'),
+          ),
+        ],
+      ),
+    );
+    if (continueToSettings != true || !mounted) return false;
+
+    status = await Permission.locationAlways.request();
+    if (status.isGranted) {
+      if (mounted) setState(() => _backgroundLocationGranted = true);
+      return true;
+    }
+
+    if (!mounted) return false;
+    final openSettings = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Ative “Permitir o tempo todo”'),
+        content: const Text(
+          'Nas configurações do app, abra Permissões > Localização e escolha “Permitir o tempo todo”. Você ainda pode usar o app sem isso, mas o Android pode interromper o GPS quando o app ficar em segundo plano.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Continuar sem isso'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Abrir configurações'),
+          ),
+        ],
+      ),
+    );
+    if (openSettings == true) {
+      await openAppSettings();
+      await _refreshBackgroundLocationPermission();
+      return _backgroundLocationGranted;
+    }
+    return false;
+  }
+
+  Future<void> _requestTrackingNotificationPermission() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    final status = await Permission.notification.status;
+    if (status.isGranted) return;
+
+    final result = await Permission.notification.request();
+    if (!result.isGranted && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Notificações desativadas. O Android pode ocultar o indicador persistente do GPS.',
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _loadBikes() async {
@@ -127,7 +224,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     }
   }
 
-  Future<bool> _prepareLocation({bool requestBackground = true}) async {
+  Future<bool> _prepareLocation() async {
     try {
       var serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!mounted) return false;
@@ -210,46 +307,11 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
         return false;
       }
 
-      _backgroundLocationEnabled = false;
-      if (requestBackground &&
-          !kIsWeb &&
-          defaultTargetPlatform == TargetPlatform.android &&
-          permission != LocationPermission.always) {
-        final openSettings = await showDialog<bool>(
-          context: context,
-          builder: (dialogContext) => AlertDialog(
-            title: const Text('Rastreamento em segundo plano'),
-            content: const Text(
-              'Para continuar gravando com a tela bloqueada, o Android precisa da permissão “Permitir o tempo todo”. Você também pode continuar com o app aberto.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext, false),
-                child: const Text('Só com o app aberto'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(dialogContext, true),
-                child: const Text('Abrir configurações'),
-              ),
-            ],
-          ),
-        );
-        if (!mounted) return false;
-        if (openSettings == true) {
-          await Geolocator.openAppSettings();
-          if (!mounted) return false;
-          permission = await Geolocator.checkPermission();
-          if (!mounted) return false;
-          if (permission != LocationPermission.always) {
-            setState(
-              () => _gpsError =
-                  'Ative “Permitir o tempo todo” nas permissões de localização para gravar com a tela bloqueada.',
-            );
-            return false;
-          }
-        }
-        _backgroundLocationEnabled = permission == LocationPermission.always;
+      if (permission == LocationPermission.whileInUse ||
+          permission == LocationPermission.always) {
+        await _requestBackgroundLocationPermission();
       }
+
       return true;
     } catch (error) {
       if (mounted) {
@@ -288,6 +350,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     setState(() => _starting = true);
     try {
       if (!await _prepareLocation() || !mounted) return;
+      await _requestTrackingNotificationPermission();
+      if (!mounted) return;
 
       setState(() {
         _rideStarted = true;
@@ -505,7 +569,11 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
     for (final bike in _bikes) {
       if (bike['id'] == _selectedBikeId) selectedBike = bike;
     }
-    final consumption = (selectedBike?['consumo_km_l'] as num?)?.toDouble();
+    final rawConsumption = selectedBike?['consumo_km_l'];
+    final consumption = rawConsumption is num
+        ? rawConsumption.toDouble()
+        : double.tryParse(rawConsumption?.toString() ?? '');
+    final consumptionUnknown = selectedBike?['consumo_desconhecido'] == true;
     final estimatedFuelLiters =
         _premium && consumption != null && consumption > 0
         ? (_distanceMeters / 1000) / consumption
@@ -519,6 +587,8 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
           'O tempo registrado foi de ${_formatDuration(_seconds)}. '
           '${!_premium
               ? 'Estimativa de combustível é exclusiva do Premium.'
+              : consumptionUnknown
+              ? 'Você marcou que não sabe o consumo desta moto; a estimativa não será calculada.'
               : estimatedFuelLiters == null
               ? 'Cadastre o consumo km/L da moto para ver a estimativa de combustível.'
               : 'Consumo estimado: ${estimatedFuelLiters.toStringAsFixed(2)} L.'} '
@@ -619,6 +689,7 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _locationSubscription?.cancel();
     _stopwatch.stop();
@@ -865,12 +936,63 @@ class _ActiveRidePageState extends State<ActiveRidePage> {
                     const SizedBox(height: 8),
                     Text(
                       _currentPosition == null
-                          ? 'Permita a localização para centralizar o mapa e iniciar a viagem.'
-                          : 'GPS localizado • precisão aproximada de ${_currentPosition!.accuracy.toStringAsFixed(0)} m',
+                          ? 'Permita a localização. O Android manterá uma notificação durante a gravação em segundo plano.'
+                          : 'GPS localizado • precisão aproximada de ${_currentPosition!.accuracy.toStringAsFixed(0)} m • rastreamento em segundo plano com notificação',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
+                    if (!kIsWeb &&
+                        defaultTargetPlatform == TargetPlatform.android) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: _backgroundLocationGranted
+                              ? Colors.green.withValues(alpha: 0.10)
+                              : Colors.orange.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: _backgroundLocationGranted
+                                ? Colors.green.withValues(alpha: 0.35)
+                                : Colors.orange.withValues(alpha: 0.40),
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              _backgroundLocationGranted
+                                  ? Icons.gps_fixed
+                                  : Icons.gps_off,
+                              color: _backgroundLocationGranted
+                                  ? Colors.green
+                                  : Colors.orange.shade800,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                _backgroundLocationGranted
+                                    ? 'Rastreamento em segundo plano liberado. A notificação do Android ficará ativa durante a viagem.'
+                                    : 'Para manter o GPS com a tela bloqueada, permita “Localização o tempo todo” nas configurações do Android.',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ),
+                            if (!_backgroundLocationGranted)
+                              IconButton(
+                                tooltip: 'Abrir configurações do aplicativo',
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () async {
+                                  await openAppSettings();
+                                  await _refreshBackgroundLocationPermission();
+                                },
+                                icon: const Icon(Icons.settings_outlined),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                   const SizedBox(height: 24),
                   Row(

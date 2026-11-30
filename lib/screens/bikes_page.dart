@@ -81,7 +81,10 @@ class _BikesPageState extends State<BikesPage> {
             );
           } else {
             final update = Map<String, dynamic>.from(values);
-            if (!_premium) update.remove('consumo_km_l');
+            if (!_premium) {
+              update.remove('consumo_km_l');
+              update.remove('consumo_desconhecido');
+            }
             await StravaApi.editarMoto(bike['id'].toString(), update);
           }
         },
@@ -455,9 +458,13 @@ class _BikesPageState extends State<BikesPage> {
                     Expanded(
                       child: _BikeFact(
                         label: _premium ? 'CONSUMO MÉDIO' : 'CONSUMO',
-                        value: _premium && consumption != null
+                        value: !_premium
+                            ? 'PREMIUM'
+                            : bike['consumo_desconhecido'] == true
+                            ? 'NÃO INFORMADO'
+                            : consumption != null
                             ? '${consumption.toString()} km/L'
-                            : 'PREMIUM',
+                            : 'PREENCHA AO EDITAR',
                         icon: _premium
                             ? Icons.speed_rounded
                             : Icons.lock_outline_rounded,
@@ -520,6 +527,7 @@ class _BikeFormSheetState extends State<_BikeFormSheet> {
   late final TextEditingController _tankController;
   final _formKey = GlobalKey<FormState>();
   bool _saving = false;
+  bool _consumptionUnknown = false;
 
   @override
   void initState() {
@@ -533,6 +541,7 @@ class _BikeFormSheetState extends State<_BikeFormSheet> {
     _consumptionController = TextEditingController(
       text: widget.bike?['consumo_km_l']?.toString() ?? '',
     );
+    _consumptionUnknown = widget.bike?['consumo_desconhecido'] == true;
     _plateController = TextEditingController(
       text: widget.bike?['placa']?.toString() ?? '',
     );
@@ -562,6 +571,19 @@ class _BikeFormSheetState extends State<_BikeFormSheet> {
   Future<void> _submit() async {
     if (_saving || !(_formKey.currentState?.validate() ?? false)) return;
 
+    if (widget.premium &&
+        !_consumptionUnknown &&
+        _consumptionController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Informe o consumo em km/L ou marque que não sabe o valor.',
+          ),
+        ),
+      );
+      return;
+    }
+
     setState(() => _saving = true);
     try {
       final consumptionText = _consumptionController.text.trim().replaceAll(
@@ -578,9 +600,10 @@ class _BikeFormSheetState extends State<_BikeFormSheet> {
         'modelo': _modelController.text.trim(),
         'cilindrada': int.parse(_ccController.text.trim()),
         if (widget.premium)
-          'consumo_km_l': consumptionText.isEmpty
+          'consumo_km_l': _consumptionUnknown
               ? null
               : double.parse(consumptionText),
+        if (widget.premium) 'consumo_desconhecido': _consumptionUnknown,
         'placa': plate.isEmpty ? null : plate,
         'ano': year.isEmpty ? null : int.parse(year),
         'cor': _colorController.text.trim().isEmpty
@@ -744,18 +767,20 @@ class _BikeFormSheetState extends State<_BikeFormSheet> {
                 },
               ),
               const SizedBox(height: 12),
-              if (widget.premium)
+              if (widget.premium && !_consumptionUnknown)
                 TextFormField(
                   controller: _consumptionController,
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
                   decoration: const InputDecoration(
-                    labelText: 'Consumo (km/L, opcional)',
+                    labelText: 'Consumo médio (km/L) *',
                     border: OutlineInputBorder(),
                   ),
                   validator: (value) {
-                    if (value == null || value.trim().isEmpty) return null;
+                    if (value == null || value.trim().isEmpty) {
+                      return 'Informe o consumo ou marque “Não sei”.';
+                    }
                     final consumption = double.tryParse(
                       value.trim().replaceAll(',', '.'),
                     );
@@ -766,7 +791,7 @@ class _BikeFormSheetState extends State<_BikeFormSheet> {
                         : null;
                   },
                 )
-              else
+              else if (!widget.premium)
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -784,6 +809,24 @@ class _BikeFormSheetState extends State<_BikeFormSheet> {
                       ),
                     ],
                   ),
+                ),
+              if (widget.premium)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _consumptionUnknown,
+                  onChanged: _saving
+                      ? null
+                      : (value) => setState(() {
+                          _consumptionUnknown = value ?? false;
+                          if (_consumptionUnknown) {
+                            _consumptionController.clear();
+                          }
+                        }),
+                  title: const Text('Não sei o consumo médio desta moto'),
+                  subtitle: const Text(
+                    'O campo km/L some e a estimativa de combustível fica desativada para esta moto.',
+                  ),
+                  controlAffinity: ListTileControlAffinity.leading,
                 ),
               const SizedBox(height: 20),
               SizedBox(

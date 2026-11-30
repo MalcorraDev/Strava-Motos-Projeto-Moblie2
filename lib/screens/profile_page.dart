@@ -13,6 +13,7 @@ class ProfilePage extends StatefulWidget {
 
 class _ProfilePageState extends State<ProfilePage> {
   Map<String, dynamic>? _profile;
+  Map<String, dynamic>? _premiumSummary;
   bool _loading = true;
   bool _activatingPremium = false;
   String? _error;
@@ -30,8 +31,19 @@ class _ProfilePageState extends State<ProfilePage> {
     });
     try {
       final data = await StravaApi.perfil();
+      Map<String, dynamic>? summary;
+      if (data['premium'] == true) {
+        try {
+          summary = await StravaApi.resumoPremium();
+        } catch (_) {
+          // Keep account/profile available if the report endpoint is not deployed yet.
+        }
+      }
       if (!mounted) return;
-      setState(() => _profile = data);
+      setState(() {
+        _profile = data;
+        _premiumSummary = summary;
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
@@ -297,6 +309,10 @@ class _ProfilePageState extends State<ProfilePage> {
                     ),
                   ),
                   const SizedBox(height: 24),
+                  if (premium && _premiumSummary != null) ...[
+                    _premiumInsightsCard(context, _premiumSummary!),
+                    const SizedBox(height: 22),
+                  ],
                   const Text(
                     'Aparência',
                     style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
@@ -317,6 +333,21 @@ class _ProfilePageState extends State<ProfilePage> {
                       value: AppPreferences.themeMode.value == ThemeMode.dark,
                       activeThumbColor: HomePage.laranja,
                       onChanged: AppPreferences.setDarkMode,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(
+                        Icons.watch_rounded,
+                        color: HomePage.laranja,
+                      ),
+                      title: const Text('Prévia de smartwatch'),
+                      subtitle: const Text(
+                        'Exibir a navegação em uma área quadrada compacta.',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => AppPreferences.setWatchMode(true),
                     ),
                   ),
                   const SizedBox(height: 22),
@@ -425,4 +456,214 @@ class _ProfilePageState extends State<ProfilePage> {
     alignment: Alignment.center,
     child: const Icon(Icons.person, size: 38, color: Colors.white),
   );
+
+  Widget _premiumInsightsCard(
+    BuildContext context,
+    Map<String, dynamic> summary,
+  ) {
+    final months =
+        (summary['meses'] as List?)
+            ?.whereType<Map>()
+            .map((month) => Map<String, dynamic>.from(month))
+            .toList() ??
+        const <Map<String, dynamic>>[];
+    final maxDistance = months.fold<double>(
+      0,
+      (max, month) => max > ((month['distancia_km'] as num?)?.toDouble() ?? 0)
+          ? max
+          : ((month['distancia_km'] as num?)?.toDouble() ?? 0),
+    );
+
+    String number(String key, {int decimals = 1}) =>
+        ((summary[key] as num?)?.toDouble() ?? 0)
+            .toStringAsFixed(decimals)
+            .replaceAll('.', ',');
+    final totalMinutes =
+        ((summary['duracao_total_segundos'] as num?)?.toInt() ?? 0) ~/ 60;
+    final durationText = totalMinutes >= 60
+        ? '${totalMinutes ~/ 60}h ${totalMinutes % 60}min'
+        : '${totalMinutes}min';
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(17),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.insights_rounded, color: HomePage.laranja),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Desempenho Premium',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                Text(
+                  '6 MESES',
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: .8,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                _insightMetric(
+                  context,
+                  'DISTÂNCIA',
+                  '${number('distancia_total_km')} km',
+                ),
+                _insightMetric(
+                  context,
+                  'VIAGENS',
+                  '${summary['total_viagens'] ?? 0}',
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                _insightMetric(
+                  context,
+                  'MÉDIA EM MOVIMENTO',
+                  '${number('velocidade_media_kmh')} km/h',
+                ),
+                _insightMetric(
+                  context,
+                  'COMBUSTÍVEL ESTIMADO',
+                  '${number('combustivel_total_litros', decimals: 2)} L',
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                _insightMetric(
+                  context,
+                  'VELOCIDADE MÁXIMA',
+                  '${number('velocidade_maxima_kmh')} km/h',
+                ),
+                _insightMetric(context, 'TEMPO EM VIAGEM', durationText),
+              ],
+            ),
+            const SizedBox(height: 17),
+            Text(
+              'Quilômetros por mês',
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 10),
+            for (final month in months) ...[
+              _monthDistanceRow(context, month, maxDistance),
+              if (month != months.last) const SizedBox(height: 8),
+            ],
+            const SizedBox(height: 10),
+            Text(
+              'Inclui relatório de pilotagem, estimativa de combustível e viagens salvas offline.',
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontSize: 11,
+                height: 1.35,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _insightMetric(BuildContext context, String label, String value) =>
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontSize: 9,
+                fontWeight: FontWeight.w800,
+                letterSpacing: .3,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              value,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+            ),
+          ],
+        ),
+      );
+
+  Widget _monthDistanceRow(
+    BuildContext context,
+    Map<String, dynamic> month,
+    double maximum,
+  ) {
+    final key = month['mes']?.toString() ?? '';
+    final parts = key.split('-');
+    const labels = [
+      'JAN',
+      'FEV',
+      'MAR',
+      'ABR',
+      'MAI',
+      'JUN',
+      'JUL',
+      'AGO',
+      'SET',
+      'OUT',
+      'NOV',
+      'DEZ',
+    ];
+    final monthNumber = parts.length == 2 ? int.tryParse(parts[1]) ?? 0 : 0;
+    final label = monthNumber >= 1 && monthNumber <= 12
+        ? labels[monthNumber - 1]
+        : key;
+    final distance = (month['distancia_km'] as num?)?.toDouble() ?? 0;
+    final fraction = maximum > 0 ? (distance / maximum).clamp(0.0, 1.0) : 0.0;
+    return Row(
+      children: [
+        SizedBox(
+          width: 34,
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w800),
+          ),
+        ),
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(5),
+            child: LinearProgressIndicator(
+              value: fraction,
+              minHeight: 7,
+              backgroundColor: Theme.of(
+                context,
+              ).colorScheme.surfaceContainerHighest,
+              color: HomePage.laranja,
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 58,
+          child: Text(
+            '${distance.toStringAsFixed(1).replaceAll('.', ',')} km',
+            textAlign: TextAlign.end,
+            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
+    );
+  }
 }

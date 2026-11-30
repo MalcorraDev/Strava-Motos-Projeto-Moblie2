@@ -11,9 +11,9 @@ Fonte: `Requisitos Funcionais e Não Funcionais.pdf`, versão 1.0. Este checklis
 | RF03 | Iniciar, pausar, retomar e finalizar viagem | Parcial | Fluxo e GPS em primeiro plano estão no app; requer publicar API/migration e validar no telefone. |
 | RF04 | Cadastrar uma ou mais motos com modelo, cilindrada e consumo | Parcial | Modelo, cilindrada, placa, ano, cor e tanque têm CRUD e validação; consumo km/L foi restringido ao Premium. Aplicar migration de detalhes da moto e publicar API. |
 | RF05 | Registrar localização por GPS durante o percurso | Parcial | Coleta em primeiro plano implementada; teste Android e migration `pontos_gps` pendentes. |
-| RF06 | Detectar períodos em movimento e parado | Parcial | Estimativa por velocidade GPS (limiar de 3 km/h) adicionada; calibrar em teste real. |
+| RF06 | Detectar períodos em movimento e parado | Parcial | Estimativa por velocidade GPS com filtro de deslocamento/ruído e limiar de 5 km/h; calibrar em teste real. |
 | RF07 | Exibir localização em tempo real no mapa | Parcial | Ao abrir a configuração da viagem o app solicita localização, centraliza no aparelho e mostra ponto azul com halo de precisão; fixes acima de 35 m são ignorados no marcador e métricas. Validar em Android físico. |
-| RF08 | Continuar rastreando com app minimizado ou tela bloqueada | Parcial | Serviço de localização Android em primeiro plano, notificação persistente e permissão "Permitir o tempo todo" configurados; validar em aparelho. O app não recupera uma sessão após o Android encerrar o processo. |
+| RF08 | Continuar rastreando com app minimizado ou tela bloqueada | Parcial | Stream Android usa serviço de localização em primeiro plano com notificação persistente; permissões foreground/background e tipo `location` estão declarados. Validar em aparelho; se o Android encerrar o processo, a sessão em memória ainda não é recuperada. |
 | RF09 | Exibir mapa do percurso depois de finalizar | Parcial | Detalhes agora desenham os pontos salvos; depende da migration e publicação da API. |
 | RF10 | Calcular e mostrar distância | Parcial | Soma de segmentos GPS implementada; validar precisão com celular. |
 | RF11 | Mostrar duração total, em movimento e parado | Parcial | Duração ativa e estimativa por amostras GPS implementadas; validar pausas, paradas longas e gaps do sinal. |
@@ -53,7 +53,8 @@ Fonte: `Requisitos Funcionais e Não Funcionais.pdf`, versão 1.0. Este checklis
 |---|---|---|
 | Nome do perfil vindo do Google | Implementado no app; sincronização do banco depende do deploy da API | O app usa `full_name`/`name` dos metadados Google quando o nome salvo ainda é o placeholder. A API atualiza `usuarios.nome` ao carregar o perfil. |
 | Modo escuro | Implementado | Alternância no Perfil; preferência persistida localmente no dispositivo. |
-| GPS ao entrar em Configurar viagem | Implementado; teste físico pendente | Solicita a permissão em primeiro plano ao abrir a tela e centra o mapa em uma posição atual do aparelho, com marcador e círculo de precisão. Fixes imprecisos são filtrados de 50 m para 35 m e há filtro de ruído nas métricas; verificar em movimento/parado no aparelho. |
+| Prévia de smartwatch | Implementado | No Perfil, abre uma janela quadrada de 320 × 320 com a navegação compactada; o botão externo retorna ao layout normal. |
+| GPS ao entrar em Configurar viagem | Implementado; teste físico pendente | Confere/solicita a permissão em primeiro plano ao abrir a tela e centra o mapa em uma posição atual, com marcador e círculo de precisão. O Android mantém a gravação por serviço foreground/notificação persistente após Iniciar; sistema pode encerrar o processo. |
 | Dados adicionais da moto | Implementado no app/API; migration pendente | Placa (padrão antigo/Mercosul), ano, cor e capacidade do tanque são opcionais e validados nos dois lados. |
 | Cadastro de viagens (POST) | Implementado no app/API; smoke test autenticado pendente | POST `/api/viagens` grava métricas, datas, moto e pontos GPS; valida moto, datas e pontos. Confirmar com usuário autenticado após publicar a API. |
 | Consumo médio e combustível Premium | Implementado no app/API; billing pendente | Litros estimados = distância em km ÷ consumo km/L cadastrado na moto; validação Free/Premium no servidor. Requer migration `202611060003_fuel_estimate.sql` e perfil `premium=true`. |
@@ -66,3 +67,25 @@ Fonte: `Requisitos Funcionais e Não Funcionais.pdf`, versão 1.0. Este checklis
 5. Definir e integrar cobrança (Google Play/App Store) com entitlement verificado no servidor; hoje o app só lê `usuarios.premium`.
 6. Se o requisito pedir ruas e lugares sem rede, escolher provedor de tiles com licença e cache offline; a cópia atual salva os pontos e mostra o traçado sem o mapa base.
 7. Para instalar em iPhone, preparar assinatura iOS e fazer build/distribuição em macOS com Xcode; trocar o Bundle ID genérico `com.example.stravaMotos` por um identificador exclusivo antes de publicar.
+
+## Auditoria da apresentação — 16/11/2026
+
+A apresentação descreve o estado anterior do projeto. A tabela dos slides 8–11 não deve ser usada como estado atual: várias linhas marcadas como pendentes já têm implementação no código. A auditoria abaixo diferencia código presente de validação operacional.
+
+| Requisito da apresentação | Estado nesta cópia | O que falta para considerar validado |
+|---|---|---|
+| RF01 — Persistência local | Parcial | Cópias de viagens Premium ficam no dispositivo; o restante dos dados e o mapa-base ainda dependem de rede. |
+| RF02 — Login Google | Implementado no código | Validar ida e retorno OAuth em instalação release Android e manter redirect URI do Supabase correto. |
+| RF03 — Iniciar, pausar, retomar e finalizar | Implementado no código | Testar o ciclo completo no aparelho, inclusive fechar/reabrir o app. Uma sessão interrompida por encerramento forçado do processo não é restaurada automaticamente. |
+| RF04 / RF17 — Cadastro e edição de motos | Implementado no app/API | Confirmar migration `202611110001_motorcycle_details.sql` no Supabase e fazer smoke test autenticado após publicar a API. |
+| RF05–RF08 — GPS, movimento, mapa e segundo plano | Implementado no código Android | Testar com internet/GPS ligados, conceder permissões, minimizar/bloquear tela e confirmar continuidade e precisão. Android pode exigir liberar bateria para o app. |
+| RF09–RF13 — Traçado e métricas da viagem | Implementado no código | Calibrar distância, tempos e velocidades em viagem real; o ruído e a qualidade do sinal GPS afetam os valores. |
+| RF14–RF16 — Histórico, detalhes e exclusão | Implementado no app/API | Fazer smoke test autenticado na API publicada; registros antigos sem pontos GPS não exibem traçado histórico. |
+| RF18 — Contratar Premium | Parcial | O Premium de R$ 0 é um entitlement controlado por allowlist da Vercel para demonstração, não uma assinatura paga. Cobrança Google Play/App Store ainda não foi integrada. |
+| RF19–RF21 — Offline e bloqueio Premium | Parcial | Viagens e pontos já baixados podem ser abertos sem rede; não há download de mapa-base/tiles. Cobrança e validade comercial da assinatura ainda não são verificadas por loja. |
+| RNF01, RNF05–RNF07, RNF10–RNF11 — desempenho, usabilidade, Android, precisão, bateria e segundo plano | Código pronto; validação pendente | Build release concluiu. Medir em aparelhos reais a precisão, compatibilidade, consumo de bateria e continuidade com tela bloqueada. |
+| RNF02–RNF04, RNF08–RNF09, RNF12 — disponibilidade, privacidade, segurança, manutenção, integridade e offline | Parcial | Revisar policies/RLS e migrations do Supabase, testar isolamento com duas contas e testar falhas de rede. O cache offline não substitui política de backup nem mantém todas as telas disponíveis. |
+
+### Recurso Premium adicional
+
+O perfil agora tem um relatório dos últimos seis meses com distância, quantidade de viagens, velocidade média em movimento, combustível estimado e distância por mês. A consulta tem autenticação e bloqueio Premium na API. Para disponibilizá-lo ao usuário, publicar `api/premium/summary.js` no repositório da API e redeployar na Vercel; sem esse endpoint, o restante do perfil continua acessível, mas o cartão do relatório não aparece.
