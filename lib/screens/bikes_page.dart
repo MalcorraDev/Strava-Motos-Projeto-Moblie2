@@ -62,6 +62,7 @@ class _BikesPageState extends State<BikesPage> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -218,7 +219,7 @@ class _BikesPageState extends State<BikesPage> {
               Container(
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  color: HomePage.painel,
+                  color: _garagePanelColor(context),
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: HomePage.borda),
                 ),
@@ -282,7 +283,7 @@ class _BikesPageState extends State<BikesPage> {
                 Container(
                   padding: const EdgeInsets.all(22),
                   decoration: BoxDecoration(
-                    color: HomePage.painel,
+                    color: _garagePanelColor(context),
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: HomePage.borda),
                   ),
@@ -307,12 +308,6 @@ class _BikesPageState extends State<BikesPage> {
                         textAlign: TextAlign.center,
                         style: TextStyle(color: colors.onSurfaceVariant),
                       ),
-                      const SizedBox(height: 12),
-                      OutlinedButton.icon(
-                        onPressed: () => _openBikeForm(),
-                        icon: const Icon(Icons.add),
-                        label: const Text('CADASTRAR MOTO'),
-                      ),
                     ],
                   ),
                 )
@@ -322,7 +317,7 @@ class _BikesPageState extends State<BikesPage> {
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: HomePage.painel,
+                  color: _garagePanelColor(context),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: HomePage.borda),
                 ),
@@ -366,7 +361,7 @@ class _BikesPageState extends State<BikesPage> {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: HomePage.painel,
+        color: _garagePanelColor(context),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: HomePage.borda),
       ),
@@ -420,6 +415,10 @@ class _BikesPageState extends State<BikesPage> {
                     ),
                     PopupMenuButton<String>(
                       tooltip: 'Opções da moto',
+                      color: Theme.of(context).colorScheme.surface,
+                      surfaceTintColor: Colors.transparent,
+                      elevation: 8,
+                      iconColor: Theme.of(context).colorScheme.onSurfaceVariant,
                       onSelected: (value) {
                         if (value == 'editar') _openBikeForm(bike: bike);
                         if (value == 'excluir') _delete(bike);
@@ -641,16 +640,63 @@ class _BikeFormSheetState extends State<_BikeFormSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                widget.bike == null
-                    ? 'Cadastrar Motocicleta'
-                    : 'Editar Motocicleta',
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
                 ),
               ),
-              const SizedBox(height: 15),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: HomePage.laranja.withValues(alpha: .14),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Icon(
+                      Icons.two_wheeler_rounded,
+                      color: HomePage.laranja,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.bike == null
+                              ? 'Nova motocicleta'
+                              : 'Editar motocicleta',
+                          style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Preencha os dados para organizar sua garagem.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 22),
+              _BikeFormSectionLabel('IDENTIFICAÇÃO'),
+              const SizedBox(height: 10),
               TextFormField(
                 controller: _modelController,
                 textCapitalization: TextCapitalization.words,
@@ -662,22 +708,6 @@ class _BikeFormSheetState extends State<_BikeFormSheet> {
                 validator: (value) => value == null || value.trim().isEmpty
                     ? 'Informe o modelo.'
                     : null,
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _ccController,
-                keyboardType: TextInputType.number,
-                maxLength: 4,
-                decoration: const InputDecoration(
-                  labelText: 'Cilindrada (cc)',
-                  border: OutlineInputBorder(),
-                ),
-                validator: (value) {
-                  final cc = int.tryParse(value ?? '');
-                  return cc == null || cc <= 0 || cc > 9999
-                      ? 'Informe uma cilindrada válida.'
-                      : null;
-                },
               ),
               const SizedBox(height: 12),
               TextFormField(
@@ -700,6 +730,24 @@ class _BikeFormSheetState extends State<_BikeFormSheet> {
                       ).hasMatch(plate)
                       ? null
                       : 'Informe placa no padrão ABC1234 ou ABC1D23.';
+                },
+              ),
+              const SizedBox(height: 12),
+              _BikeFormSectionLabel('ESPECIFICAÇÕES'),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _ccController,
+                keyboardType: TextInputType.number,
+                maxLength: 4,
+                decoration: const InputDecoration(
+                  labelText: 'Cilindrada (cc)',
+                  border: OutlineInputBorder(),
+                ),
+                validator: (value) {
+                  final cc = int.tryParse(value ?? '');
+                  return cc == null || cc <= 0 || cc > 9999
+                      ? 'Informe uma cilindrada válida.'
+                      : null;
                 },
               ),
               const SizedBox(height: 12),
@@ -767,6 +815,10 @@ class _BikeFormSheetState extends State<_BikeFormSheet> {
                 },
               ),
               const SizedBox(height: 12),
+              if (widget.premium && !_consumptionUnknown)
+                _BikeFormSectionLabel('CONSUMO · PREMIUM'),
+              if (widget.premium && !_consumptionUnknown)
+                const SizedBox(height: 10),
               if (widget.premium && !_consumptionUnknown)
                 TextFormField(
                   controller: _consumptionController,
@@ -887,6 +939,23 @@ class _BikeTag extends StatelessWidget {
   }
 }
 
+class _BikeFormSectionLabel extends StatelessWidget {
+  const _BikeFormSectionLabel(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    label,
+    style: const TextStyle(
+      color: HomePage.laranja,
+      fontSize: 10,
+      fontWeight: FontWeight.w900,
+      letterSpacing: 1.1,
+    ),
+  );
+}
+
 class _GarageEyebrow extends StatelessWidget {
   const _GarageEyebrow(this.label);
   final String label;
@@ -940,7 +1009,7 @@ class _BikeFact extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(10),
     decoration: BoxDecoration(
-      color: HomePage.preto,
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
       borderRadius: BorderRadius.circular(9),
     ),
     child: Row(
@@ -955,8 +1024,8 @@ class _BikeFact extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Color(0xFF999BA1),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                   fontFamily: 'monospace',
                   fontSize: 8,
                   letterSpacing: .3,
@@ -968,7 +1037,9 @@ class _BikeFact extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: value == 'PREMIUM' ? HomePage.laranja : Colors.white,
+                  color: value == 'PREMIUM'
+                      ? HomePage.laranja
+                      : Theme.of(context).colorScheme.onSurface,
                   fontSize: 12,
                   fontWeight: FontWeight.w800,
                 ),
@@ -980,3 +1051,8 @@ class _BikeFact extends StatelessWidget {
     ),
   );
 }
+
+Color _garagePanelColor(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+    ? HomePage.painel
+    : Theme.of(context).colorScheme.surface;

@@ -5,6 +5,7 @@ import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'auth/auth_gate.dart';
+import 'screens/terms_acceptance_gate.dart';
 import 'services/app_preferences.dart';
 
 const String _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
@@ -206,7 +207,7 @@ class MotoRideApp extends StatelessWidget {
             );
           },
         ),
-        home: const AuthGate(),
+        home: const TermsAcceptanceGate(child: AuthGate()),
         onGenerateRoute: (settings) {
           final routeName = settings.name ?? '';
           // Flutter's Navigator also receives Android OAuth callback URLs as

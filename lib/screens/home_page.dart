@@ -273,12 +273,12 @@ class _HomePageState extends State<HomePage> {
 
   Widget _topBar() => Row(
     children: [
-      const Text.rich(
+      Text.rich(
         TextSpan(
           children: [
             TextSpan(
               text: 'MOTO\n',
-              style: TextStyle(color: Colors.white),
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
             ),
             TextSpan(
               text: 'RIDE',
@@ -286,7 +286,7 @@ class _HomePageState extends State<HomePage> {
             ),
           ],
         ),
-        style: TextStyle(
+        style: const TextStyle(
           fontSize: 19,
           height: .95,
           fontWeight: FontWeight.w900,
@@ -297,7 +297,9 @@ class _HomePageState extends State<HomePage> {
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
         decoration: BoxDecoration(
-          color: const Color(0xFF292C32),
+          color: Theme.of(context).brightness == Brightness.dark
+              ? const Color(0xFF292C32)
+              : const Color(0xFFFFF0E9),
           borderRadius: BorderRadius.circular(4),
         ),
         child: const Text(
@@ -314,7 +316,9 @@ class _HomePageState extends State<HomePage> {
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
         decoration: BoxDecoration(
-          color: const Color(0xFF0B0D0F),
+          color: Theme.of(context).brightness == Brightness.dark
+              ? const Color(0xFF0B0D0F)
+              : const Color(0xFFEAF8F3),
           borderRadius: BorderRadius.circular(6),
         ),
         child: Row(
@@ -342,7 +346,6 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
       const SizedBox(width: 9),
-      const Icon(Icons.tune_rounded, color: Color(0xFFB4B8C0), size: 23),
     ],
   );
 
@@ -394,8 +397,8 @@ class _HomePageState extends State<HomePage> {
   ) => Container(
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
-      color: HomePage.painel,
-      border: Border.all(color: HomePage.borda),
+      color: _homePanelColor(context),
+      border: Border.all(color: _homeBorderColor(context)),
       borderRadius: BorderRadius.circular(10),
     ),
     child: bike == null
@@ -474,8 +477,8 @@ class _HomePageState extends State<HomePage> {
                   if (bike['cor']?.toString().isNotEmpty == true)
                     bike['cor'].toString(),
                 ].join('  ·  '),
-                style: const TextStyle(
-                  color: Color(0xFFB2B7C0),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                   fontFamily: 'monospace',
                   fontSize: 11,
                 ),
@@ -540,9 +543,15 @@ class _HomePageState extends State<HomePage> {
   Widget _errorCard(BuildContext context) => Container(
     padding: const EdgeInsets.all(14),
     decoration: BoxDecoration(
-      color: const Color(0xFF28191A),
+      color: Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFF28191A)
+          : const Color(0xFFFFF1F0),
       borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: const Color(0xFF5A292B)),
+      border: Border.all(
+        color: Theme.of(context).brightness == Brightness.dark
+            ? const Color(0xFF5A292B)
+            : const Color(0xFFF1C8C5),
+      ),
     ),
     child: Row(
       children: [
@@ -551,13 +560,16 @@ class _HomePageState extends State<HomePage> {
         Expanded(
           child: Text(
             _error!,
-            style: const TextStyle(color: Colors.white70, fontSize: 12),
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurface,
+              fontSize: 12,
+            ),
           ),
         ),
         IconButton(
           onPressed: _loadDashboard,
           icon: const Icon(Icons.refresh_rounded),
-          color: Colors.white,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
         ),
       ],
     ),
@@ -566,9 +578,9 @@ class _HomePageState extends State<HomePage> {
   Widget _emptyRideCard(BuildContext context) => Container(
     padding: const EdgeInsets.all(17),
     decoration: BoxDecoration(
-      color: HomePage.painel,
+      color: _homePanelColor(context),
       borderRadius: BorderRadius.circular(9),
-      border: Border.all(color: HomePage.borda),
+      border: Border.all(color: _homeBorderColor(context)),
     ),
     child: Row(
       children: [
@@ -576,13 +588,15 @@ class _HomePageState extends State<HomePage> {
           width: 42,
           height: 42,
           decoration: BoxDecoration(
-            color: const Color(0xFF28201D),
+            color: Theme.of(context).brightness == Brightness.dark
+                ? const Color(0xFF28201D)
+                : const Color(0xFFFFF0E9),
             borderRadius: BorderRadius.circular(8),
           ),
           child: const Icon(Icons.route_outlined, color: HomePage.laranja),
         ),
         const SizedBox(width: 12),
-        const Expanded(
+        Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -593,7 +607,10 @@ class _HomePageState extends State<HomePage> {
               SizedBox(height: 4),
               Text(
                 'Sua primeira gravação aparece aqui.',
-                style: TextStyle(color: Color(0xFF9BA0A8), fontSize: 12),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  fontSize: 12,
+                ),
               ),
             ],
           ),
@@ -609,9 +626,9 @@ class _HomePageState extends State<HomePage> {
   ) => Container(
     padding: const EdgeInsets.all(15),
     decoration: BoxDecoration(
-      color: HomePage.painel,
+      color: _homePanelColor(context),
       borderRadius: BorderRadius.circular(9),
-      border: Border.all(color: HomePage.borda),
+      border: Border.all(color: _homeBorderColor(context)),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -631,9 +648,9 @@ class _HomePageState extends State<HomePage> {
                 ),
               ),
             ),
-            const Icon(
+            Icon(
               Icons.north_east_rounded,
-              color: Color(0xFF9BA0A8),
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
               size: 17,
             ),
           ],
@@ -641,13 +658,16 @@ class _HomePageState extends State<HomePage> {
         const SizedBox(height: 7),
         Text(
           bikeName ?? 'Moto não informada',
-          style: const TextStyle(
-            color: Color(0xFFB2B7C0),
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
             fontFamily: 'monospace',
             fontSize: 11,
           ),
         ),
-        const Divider(height: 22, color: HomePage.borda),
+        Divider(
+          height: 22,
+          color: Theme.of(context).colorScheme.outlineVariant,
+        ),
         Row(
           children: [
             Expanded(
@@ -683,8 +703,10 @@ class _Eyebrow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
     label,
-    style: const TextStyle(
-      color: Color(0xFFCEB2A7),
+    style: TextStyle(
+      color: Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFFCEB2A7)
+          : const Color(0xFF77655F),
       fontFamily: 'monospace',
       fontSize: 10,
       letterSpacing: 1.1,
@@ -711,9 +733,9 @@ class _TelemetryTile extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
-      color: HomePage.painel,
+      color: _homePanelColor(context),
       borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: HomePage.borda),
+      border: Border.all(color: _homeBorderColor(context)),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -728,8 +750,10 @@ class _TelemetryTile extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Color(0xFFCEB2A7),
+                style: TextStyle(
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? const Color(0xFFCEB2A7)
+                      : const Color(0xFF77655F),
                   fontFamily: 'monospace',
                   fontSize: 9,
                   letterSpacing: .35,
@@ -750,7 +774,9 @@ class _TelemetryTile extends StatelessWidget {
           child: Text(
             value,
             style: TextStyle(
-              color: accent == HomePage.verde ? accent : Colors.white,
+              color: accent == HomePage.verde
+                  ? accent
+                  : Theme.of(context).colorScheme.onSurface,
               fontFamily: 'monospace',
               fontWeight: FontWeight.w800,
               fontSize: 20,
@@ -773,8 +799,8 @@ class _TripMetric extends StatelessWidget {
     children: [
       Text(
         label,
-        style: const TextStyle(
-          color: Color(0xFF9BA0A8),
+        style: TextStyle(
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
           fontFamily: 'monospace',
           fontSize: 9,
           letterSpacing: .5,
@@ -794,6 +820,16 @@ class _TripMetric extends StatelessWidget {
     ],
   );
 }
+
+Color _homePanelColor(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+    ? HomePage.painel
+    : Theme.of(context).colorScheme.surface;
+
+Color _homeBorderColor(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+    ? HomePage.borda
+    : Theme.of(context).colorScheme.outlineVariant;
 
 class _LoadingPanel extends StatelessWidget {
   const _LoadingPanel();

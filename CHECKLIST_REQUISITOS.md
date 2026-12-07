@@ -11,7 +11,7 @@ Fonte: `Requisitos Funcionais e Não Funcionais.pdf`, versão 1.0. Este checklis
 | RF03 | Iniciar, pausar, retomar e finalizar viagem | Parcial | Fluxo e GPS em primeiro plano estão no app; requer publicar API/migration e validar no telefone. |
 | RF04 | Cadastrar uma ou mais motos com modelo, cilindrada e consumo | Parcial | Modelo, cilindrada, placa, ano, cor e tanque têm CRUD e validação; consumo km/L foi restringido ao Premium. Aplicar migration de detalhes da moto e publicar API. |
 | RF05 | Registrar localização por GPS durante o percurso | Parcial | Coleta em primeiro plano implementada; teste Android e migration `pontos_gps` pendentes. |
-| RF06 | Detectar períodos em movimento e parado | Parcial | Estimativa por velocidade GPS com filtro de deslocamento/ruído e limiar de 5 km/h; calibrar em teste real. |
+| RF06 | Detectar períodos em movimento e parado | Parcial | Soma deslocamentos acima do limite de ruído; tempo em movimento só acumula a partir de 2,5 km/h. Calibrar em teste real, especialmente em viagens curtas. |
 | RF07 | Exibir localização em tempo real no mapa | Parcial | Ao abrir a configuração da viagem o app solicita localização, centraliza no aparelho e mostra ponto azul com halo de precisão; fixes acima de 35 m são ignorados no marcador e métricas. Validar em Android físico. |
 | RF08 | Continuar rastreando com app minimizado ou tela bloqueada | Parcial | Stream Android usa serviço de localização em primeiro plano com notificação persistente; permissões foreground/background e tipo `location` estão declarados. Validar em aparelho; se o Android encerrar o processo, a sessão em memória ainda não é recuperada. |
 | RF09 | Exibir mapa do percurso depois de finalizar | Parcial | Detalhes agora desenham os pontos salvos; depende da migration e publicação da API. |
@@ -89,3 +89,16 @@ A apresentação descreve o estado anterior do projeto. A tabela dos slides 8–
 ### Recurso Premium adicional
 
 O perfil agora tem um relatório dos últimos seis meses com distância, quantidade de viagens, velocidade média em movimento, combustível estimado e distância por mês. A consulta tem autenticação e bloqueio Premium na API. Para disponibilizá-lo ao usuário, publicar `api/premium/summary.js` no repositório da API e redeployar na Vercel; sem esse endpoint, o restante do perfil continua acessível, mas o cartão do relatório não aparece.
+
+## Feedback do professor — 30/11/2026
+
+| Pedido | Estado no código | Observação |
+|---|---|---|
+| Relógio com tela única, métricas e pausa/retomada | Implementado | A prévia quadrada mostra duração, distância, velocidade e alterna pausa/retomada. Na tela de viagem ativa, o botão de relógio abre o layout compacto ligado ao GPS real e mantém a ação de finalizar. |
+| Termos de uso e privacidade | Implementado no app | Acessíveis pelo Perfil. Os textos refletem o estado atual e indicam itens ainda ausentes (exclusão de conta); revisão jurídica é necessária antes de distribuição pública. |
+| README no GitHub | Preparado | README agora documenta execução, build, recursos e publicação. O checkout atual não possui remote configurado; as alterações precisam ser sincronizadas com o repositório oficial pelo proprietário. |
+| Paywall Premium | Implementado em modo de demonstração | Explica benefícios, R$ 0,00 e que não há cobrança via loja. Ativação ainda depende da allowlist/endpoint de teste; não é pagamento real. |
+| Marcador de viagem offline | Implementado | Viagens salvas localmente exibem etiqueta OFFLINE na lista. O mapa-base continua exigindo tiles/conexão. |
+| Design do cadastro de moto | Polido | Formulário agora tem cabeçalho visual, seções e hierarquia; mantém validações e campos existentes. |
+| Release do APK no GitHub | Preparado | Workflow `.github/workflows/android-release.yml` publica uma Release ao enviar tag `v*`; requer configurar variáveis de Actions. Para atualizações assinadas e Play Store, falta keystore privado persistente. |
+| Remover botões sem utilidade | Revisado | Removido botão duplicado de cadastro no estado vazio da garagem; mantidas ações funcionais de sincronização, edição, exclusão e retorno de resolução. |

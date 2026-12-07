@@ -111,7 +111,7 @@ class _RoutesPageState extends State<RoutesPage> {
         builder: (dialogContext) => AlertDialog(
           title: const Text('Recurso Premium'),
           content: const Text(
-            'Salvar novas viagens para consultar offline é um recurso Premium. A contratação ainda precisa ser integrada.',
+            'Salvar novas viagens para consultar offline é um recurso Premium. Para testar esse recurso nesta versão, ative o Premium de teste na tela Perfil.',
           ),
           actions: [
             TextButton(
@@ -573,6 +573,11 @@ class _RoutesPageState extends State<RoutesPage> {
                               ),
                             ),
                           ),
+                          if (_offlineIds.contains(item['id'].toString()))
+                            const Padding(
+                              padding: EdgeInsets.only(right: 4),
+                              child: _OfflineRouteTag(),
+                            ),
                           PopupMenuButton<String>(
                             tooltip: 'Opções da viagem',
                             onSelected: (value) {
@@ -673,6 +678,36 @@ class _RoutesPageState extends State<RoutesPage> {
       body: body,
     );
   }
+}
+
+class _OfflineRouteTag extends StatelessWidget {
+  const _OfflineRouteTag();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+    decoration: BoxDecoration(
+      color: HomePage.verde.withValues(alpha: .14),
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: HomePage.verde.withValues(alpha: .45)),
+    ),
+    child: const Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.offline_pin_rounded, color: HomePage.verde, size: 14),
+        SizedBox(width: 4),
+        Text(
+          'OFFLINE',
+          style: TextStyle(
+            color: HomePage.verde,
+            fontSize: 9,
+            fontWeight: FontWeight.w900,
+            letterSpacing: .5,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _RouteEditDialog extends StatefulWidget {

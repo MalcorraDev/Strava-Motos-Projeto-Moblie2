@@ -12,7 +12,9 @@ import '../services/strava_api.dart';
 import 'home_page.dart';
 
 class ActiveRidePage extends StatefulWidget {
-  const ActiveRidePage({super.key});
+  const ActiveRidePage({super.key, this.initialWatchLayout = false});
+
+  final bool initialWatchLayout;
 
   @override
   State<ActiveRidePage> createState() => _ActiveRidePageState();
@@ -37,7 +39,10 @@ class _ActiveRidePageState extends State<ActiveRidePage>
   bool _rideStarted = false;
   bool _mapReady = false;
   bool _premium = false;
+  bool _watchLayout = false;
   bool _backgroundLocationGranted = false;
+  bool _allowExit = false;
+  bool _exitConfirmationOpen = false;
   String? _gpsError;
   double _distanceMeters = 0;
   int _movingMilliseconds = 0;
@@ -76,6 +81,7 @@ class _ActiveRidePageState extends State<ActiveRidePage>
   @override
   void initState() {
     super.initState();
+    _watchLayout = widget.initialWatchLayout;
     WidgetsBinding.instance.addObserver(this);
     _loadBikes();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -490,15 +496,11 @@ class _ActiveRidePageState extends State<ActiveRidePage>
       final adjustedMeters = math.max(0.0, meters - noiseThreshold * 0.35);
       speed = adjustedMeters / seconds * 3.6;
       if (!speed.isFinite || speed > 220) return;
-      if (speed < 5) {
-        // Treat sub-5 km/h derived speeds as stationary GPS noise; advance the
-        // baseline so drift does not accumulate into a false trip.
-        _lastPosition = position;
-        setState(() => _currentSpeedKmh = 0);
-        return;
-      }
+
+      // The displacement has already exceeded its GPS-accuracy noise
+      // threshold, so keep it even when the rider is moving below 5 km/h.
       _distanceMeters += adjustedMeters;
-      if (speed >= 5) {
+      if (speed >= 2.5) {
         _movingMilliseconds += position.timestamp
             .difference(previous.timestamp)
             .inMilliseconds
@@ -650,6 +652,11 @@ class _ActiveRidePageState extends State<ActiveRidePage>
 
       if (!mounted) return;
 
+      setState(() {
+        _rideStarted = false;
+        _allowExit = true;
+      });
+
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Viagem salva no Supabase com sucesso!')),
       );
@@ -687,6 +694,47 @@ class _ActiveRidePageState extends State<ActiveRidePage>
     }
   }
 
+  Future<void> _confirmDiscardAndExit() async {
+    if (_exitConfirmationOpen || _saving || !mounted) return;
+    _exitConfirmationOpen = true;
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Descartar viagem em andamento?'),
+        content: const Text(
+          'Esta viagem ainda não foi salva. Se sair agora, o percurso registrado será descartado.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Continuar viagem'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Descartar e sair'),
+          ),
+        ],
+      ),
+    );
+    _exitConfirmationOpen = false;
+    if (discard != true || !mounted) return;
+
+    _timer?.cancel();
+    _stopwatch.stop();
+    final subscription = _locationSubscription;
+    _locationSubscription = null;
+    await subscription?.cancel();
+    if (!mounted) return;
+
+    setState(() {
+      _rideStarted = false;
+      _paused = false;
+      _allowExit = true;
+    });
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted) Navigator.of(context).pop(false);
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
@@ -699,391 +747,455 @@ class _ActiveRidePageState extends State<ActiveRidePage>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: HomePage.preto,
-      appBar: AppBar(
+    return PopScope<Object?>(
+      canPop: !_rideStarted || _allowExit,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _rideStarted && !_saving) {
+          unawaited(_confirmDiscardAndExit());
+        }
+      },
+      child: Scaffold(
         backgroundColor: HomePage.preto,
-        foregroundColor: Colors.white,
-        title: Text(_rideStarted ? 'Viagem em andamento' : 'Configurar viagem'),
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: Stack(
-                children: [
-                  FlutterMap(
-                    mapController: _mapController,
-                    options: MapOptions(
-                      initialCenter: _currentPosition == null
-                          ? const LatLng(0, 0)
-                          : LatLng(
-                              _currentPosition!.latitude,
-                              _currentPosition!.longitude,
-                            ),
-                      initialZoom: _currentPosition == null ? 2 : 16,
-                      onMapReady: () {
-                        _mapReady = true;
-                        if (_currentPosition != null) {
-                          _mapController.move(
-                            LatLng(
-                              _currentPosition!.latitude,
-                              _currentPosition!.longitude,
-                            ),
-                            16,
-                          );
-                        }
-                      },
-                    ),
-                    children: [
-                      TileLayer(
-                        urlTemplate:
-                            'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                        userAgentPackageName: 'br.com.stravamotos.app',
+        appBar: _watchLayout
+            ? null
+            : AppBar(
+                backgroundColor: HomePage.preto,
+                foregroundColor: Colors.white,
+                title: Text(
+                  _watchLayout
+                      ? 'Modo relógio'
+                      : _rideStarted
+                      ? 'Viagem em andamento'
+                      : 'Configurar viagem',
+                ),
+                actions: [
+                  if (_rideStarted)
+                    IconButton(
+                      tooltip: _watchLayout
+                          ? 'Voltar à tela completa'
+                          : 'Usar tela compacta de relógio',
+                      onPressed: () =>
+                          setState(() => _watchLayout = !_watchLayout),
+                      icon: Icon(
+                        _watchLayout
+                            ? Icons.phone_android_rounded
+                            : Icons.watch_rounded,
                       ),
-                      if (_track.length > 1)
-                        PolylineLayer(
-                          polylines: [
-                            Polyline(
-                              points: _track,
-                              strokeWidth: 5,
-                              color: HomePage.laranja,
+                    ),
+                ],
+              ),
+        body: _watchLayout
+            ? _buildWatchLayout(context)
+            : SafeArea(
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: Stack(
+                        children: [
+                          FlutterMap(
+                            mapController: _mapController,
+                            options: MapOptions(
+                              initialCenter: _currentPosition == null
+                                  ? const LatLng(0, 0)
+                                  : LatLng(
+                                      _currentPosition!.latitude,
+                                      _currentPosition!.longitude,
+                                    ),
+                              initialZoom: _currentPosition == null ? 2 : 16,
+                              onMapReady: () {
+                                _mapReady = true;
+                                if (_currentPosition != null) {
+                                  _mapController.move(
+                                    LatLng(
+                                      _currentPosition!.latitude,
+                                      _currentPosition!.longitude,
+                                    ),
+                                    16,
+                                  );
+                                }
+                              },
                             ),
-                          ],
-                        ),
-                      if (_currentPosition != null)
-                        CircleLayer(
-                          circles: [
-                            CircleMarker(
-                              point: LatLng(
-                                _currentPosition!.latitude,
-                                _currentPosition!.longitude,
+                            children: [
+                              TileLayer(
+                                urlTemplate:
+                                    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                                userAgentPackageName: 'br.com.stravamotos.app',
                               ),
-                              radius: _currentPosition!.accuracy
-                                  .clamp(8.0, 70.0)
-                                  .toDouble(),
-                              useRadiusInMeter: true,
-                              color: const Color(0x331D75F0),
-                              borderColor: const Color(0xFF1D75F0),
-                              borderStrokeWidth: 1.5,
-                            ),
-                          ],
-                        ),
-                      if (_currentPosition != null)
-                        MarkerLayer(
-                          markers: [
-                            Marker(
-                              point: LatLng(
-                                _currentPosition!.latitude,
-                                _currentPosition!.longitude,
-                              ),
-                              width: 34,
-                              height: 34,
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF1D75F0),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: Colors.white,
-                                    width: 4,
+                              if (_track.length > 1)
+                                PolylineLayer(
+                                  polylines: [
+                                    Polyline(
+                                      points: _track,
+                                      strokeWidth: 5,
+                                      color: HomePage.laranja,
+                                    ),
+                                  ],
+                                ),
+                              if (_currentPosition != null)
+                                CircleLayer(
+                                  circles: [
+                                    CircleMarker(
+                                      point: LatLng(
+                                        _currentPosition!.latitude,
+                                        _currentPosition!.longitude,
+                                      ),
+                                      radius: _currentPosition!.accuracy
+                                          .clamp(8.0, 70.0)
+                                          .toDouble(),
+                                      useRadiusInMeter: true,
+                                      color: const Color(0x331D75F0),
+                                      borderColor: const Color(0xFF1D75F0),
+                                      borderStrokeWidth: 1.5,
+                                    ),
+                                  ],
+                                ),
+                              if (_currentPosition != null)
+                                MarkerLayer(
+                                  markers: [
+                                    Marker(
+                                      point: LatLng(
+                                        _currentPosition!.latitude,
+                                        _currentPosition!.longitude,
+                                      ),
+                                      width: 34,
+                                      height: 34,
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF1D75F0),
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: Colors.white,
+                                            width: 4,
+                                          ),
+                                          boxShadow: const [
+                                            BoxShadow(
+                                              color: Colors.black38,
+                                              blurRadius: 8,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              const RichAttributionWidget(
+                                attributions: [
+                                  TextSourceAttribution(
+                                    '© OpenStreetMap contributors',
                                   ),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Colors.black38,
-                                      blurRadius: 8,
+                                ],
+                              ),
+                            ],
+                          ),
+                          if (_currentPosition == null)
+                            Align(
+                              alignment: Alignment.topCenter,
+                              child: Container(
+                                margin: const EdgeInsets.all(12),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(
+                                    0xFF1A1C20,
+                                  ).withValues(alpha: 0.96),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  _gpsError ??
+                                      'Aguardando localização do aparelho…',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          if (_currentPosition != null)
+                            Align(
+                              alignment: Alignment.topLeft,
+                              child: Container(
+                                margin: const EdgeInsets.all(12),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 9,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(
+                                    0xFF1A1C20,
+                                  ).withValues(alpha: .96),
+                                  borderRadius: BorderRadius.circular(9),
+                                  border: Border.all(color: HomePage.borda),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.my_location_rounded,
+                                      color: HomePage.verde,
+                                      size: 16,
+                                    ),
+                                    const SizedBox(width: 7),
+                                    Text(
+                                      'GPS • ±${_currentPosition!.accuracy.toStringAsFixed(0)} m',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontFamily: 'monospace',
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                      ),
                                     ),
                                   ],
                                 ),
                               ),
                             ),
-                          ],
-                        ),
-                      const RichAttributionWidget(
-                        attributions: [
-                          TextSourceAttribution('© OpenStreetMap contributors'),
+                          if (_gpsError != null)
+                            Align(
+                              alignment: Alignment.bottomCenter,
+                              child: Container(
+                                margin: const EdgeInsets.all(12),
+                                padding: const EdgeInsets.all(10),
+                                color: const Color(0xFF1A1C20),
+                                child: Text(
+                                  _gpsError!,
+                                  style: const TextStyle(
+                                    color: Color(0xFFFF6B6B),
+                                  ),
+                                ),
+                              ),
+                            ),
                         ],
                       ),
-                    ],
-                  ),
-                  if (_currentPosition == null)
-                    Align(
-                      alignment: Alignment.topCenter,
-                      child: Container(
-                        margin: const EdgeInsets.all(12),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(
-                            0xFF1A1C20,
-                          ).withValues(alpha: 0.96),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          _gpsError ?? 'Aguardando localização do aparelho…',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
                     ),
-                  if (_currentPosition != null)
-                    Align(
-                      alignment: Alignment.topLeft,
-                      child: Container(
-                        margin: const EdgeInsets.all(12),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 9,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF1A1C20).withValues(alpha: .96),
-                          borderRadius: BorderRadius.circular(9),
-                          border: Border.all(color: HomePage.borda),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.my_location_rounded,
-                              color: HomePage.verde,
-                              size: 16,
-                            ),
-                            const SizedBox(width: 7),
-                            Text(
-                              'GPS • ±${_currentPosition!.accuracy.toStringAsFixed(0)} m',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontFamily: 'monospace',
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  if (_gpsError != null)
-                    Align(
-                      alignment: Alignment.bottomCenter,
-                      child: Container(
-                        margin: const EdgeInsets.all(12),
-                        padding: const EdgeInsets.all(10),
-                        color: const Color(0xFF1A1C20),
-                        child: Text(
-                          _gpsError!,
-                          style: const TextStyle(color: Color(0xFFFF6B6B)),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surface,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: _titleController,
-                    enabled: !_rideStarted && !_saving,
-                    decoration: const InputDecoration(
-                      labelText: 'Nome da viagem',
-                      hintText: 'Ex.: Passeio até a Serra',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    initialValue: _selectedBikeId,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Motocicleta *',
-                      border: OutlineInputBorder(),
-                    ),
-                    hint: Text(
-                      _loadingBikes
-                          ? 'Carregando motos...'
-                          : 'Selecione uma moto',
-                    ),
-                    items: _bikes.map((bike) {
-                      return DropdownMenuItem<String>(
-                        value: bike['id'].toString(),
-                        child: Text(
-                          '${bike['modelo']} - '
-                          '${bike['cilindrada']} cc',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      );
-                    }).toList(),
-                    onChanged: (_saving || _rideStarted || _loadingBikes)
-                        ? null
-                        : (value) {
-                            setState(() {
-                              _selectedBikeId = value;
-                            });
-                          },
-                  ),
-                  if (!_rideStarted) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      _currentPosition == null
-                          ? 'Permita a localização. O Android manterá uma notificação durante a gravação em segundo plano.'
-                          : 'GPS localizado • precisão aproximada de ${_currentPosition!.accuracy.toStringAsFixed(0)} m • rastreamento em segundo plano com notificação',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    if (!kIsWeb &&
-                        defaultTargetPlatform == TargetPlatform.android) ...[
-                      const SizedBox(height: 10),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: _backgroundLocationGranted
-                              ? Colors.green.withValues(alpha: 0.10)
-                              : Colors.orange.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: _backgroundLocationGranted
-                                ? Colors.green.withValues(alpha: 0.35)
-                                : Colors.orange.withValues(alpha: 0.40),
-                          ),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(
-                              _backgroundLocationGranted
-                                  ? Icons.gps_fixed
-                                  : Icons.gps_off,
-                              color: _backgroundLocationGranted
-                                  ? Colors.green
-                                  : Colors.orange.shade800,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                _backgroundLocationGranted
-                                    ? 'Rastreamento em segundo plano liberado. A notificação do Android ficará ativa durante a viagem.'
-                                    : 'Para manter o GPS com a tela bloqueada, permita “Localização o tempo todo” nas configurações do Android.',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            ),
-                            if (!_backgroundLocationGranted)
-                              IconButton(
-                                tooltip: 'Abrir configurações do aplicativo',
-                                visualDensity: VisualDensity.compact,
-                                onPressed: () async {
-                                  await openAppSettings();
-                                  await _refreshBackgroundLocationPermission();
-                                },
-                                icon: const Icon(Icons.settings_outlined),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-                  const SizedBox(height: 24),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      _stat(
-                        _rideStarted ? _formatDuration(_seconds) : '--:--:--',
-                        'DURAÇÃO',
-                      ),
-                      _stat(
-                        '${(_distanceMeters / 1000).toStringAsFixed(2)} km',
-                        'DISTÂNCIA',
-                      ),
-                      _stat(
-                        '${_currentSpeedKmh.toStringAsFixed(1)} km/h',
-                        'VELOCIDADE',
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  if (!_rideStarted)
-                    SizedBox(
+                    Container(
                       width: double.infinity,
-                      child: ElevatedButton.icon(
-                        onPressed: _saving || _loadingBikes || _starting
-                            ? null
-                            : _startRide,
-                        icon: _starting
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : const Icon(Icons.play_arrow),
-                        label: Text(
-                          _starting ? 'PREPARANDO GPS...' : 'INICIAR VIAGEM',
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: HomePage.laranja,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 16),
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.surface,
+                        borderRadius: BorderRadius.vertical(
+                          top: Radius.circular(24),
                         ),
                       ),
-                    )
-                  else
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: _saving ? null : _togglePause,
-                            icon: Icon(
-                              _paused ? Icons.play_arrow : Icons.pause,
-                            ),
-                            label: Text(_paused ? 'RETOMAR' : 'PAUSAR'),
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          TextField(
+                            controller: _titleController,
+                            enabled: !_rideStarted && !_saving,
+                            decoration: const InputDecoration(
+                              labelText: 'Nome da viagem',
+                              hintText: 'Ex.: Passeio até a Serra',
+                              border: OutlineInputBorder(),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: ElevatedButton.icon(
-                            onPressed: _saving ? null : _finishRide,
-                            icon: _saving
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<String>(
+                            initialValue: _selectedBikeId,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Motocicleta *',
+                              border: OutlineInputBorder(),
+                            ),
+                            hint: Text(
+                              _loadingBikes
+                                  ? 'Carregando motos...'
+                                  : 'Selecione uma moto',
+                            ),
+                            items: _bikes.map((bike) {
+                              return DropdownMenuItem<String>(
+                                value: bike['id'].toString(),
+                                child: Text(
+                                  '${bike['modelo']} - '
+                                  '${bike['cilindrada']} cc',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              );
+                            }).toList(),
+                            onChanged:
+                                (_saving || _rideStarted || _loadingBikes)
+                                ? null
+                                : (value) {
+                                    setState(() {
+                                      _selectedBikeId = value;
+                                    });
+                                  },
+                          ),
+                          if (!_rideStarted) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              _currentPosition == null
+                                  ? 'Permita a localização. O Android manterá uma notificação durante a gravação em segundo plano.'
+                                  : 'GPS localizado • precisão aproximada de ${_currentPosition!.accuracy.toStringAsFixed(0)} m • rastreamento em segundo plano com notificação',
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
+                                  ),
+                            ),
+                            if (!kIsWeb &&
+                                defaultTargetPlatform ==
+                                    TargetPlatform.android) ...[
+                              const SizedBox(height: 10),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: _backgroundLocationGranted
+                                      ? Colors.green.withValues(alpha: 0.10)
+                                      : Colors.orange.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: _backgroundLocationGranted
+                                        ? Colors.green.withValues(alpha: 0.35)
+                                        : Colors.orange.withValues(alpha: 0.40),
+                                  ),
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Icon(
+                                      _backgroundLocationGranted
+                                          ? Icons.gps_fixed
+                                          : Icons.gps_off,
+                                      color: _backgroundLocationGranted
+                                          ? Colors.green
+                                          : Colors.orange.shade800,
                                     ),
-                                  )
-                                : const Icon(Icons.stop),
-                            label: Text(_saving ? 'SALVANDO...' : 'FINALIZAR'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.red,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 16),
-                            ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        _backgroundLocationGranted
+                                            ? 'Rastreamento em segundo plano liberado. A notificação do Android ficará ativa durante a viagem.'
+                                            : 'Para manter o GPS com a tela bloqueada, permita “Localização o tempo todo” nas configurações do Android.',
+                                        style: Theme.of(
+                                          context,
+                                        ).textTheme.bodySmall,
+                                      ),
+                                    ),
+                                    if (!_backgroundLocationGranted)
+                                      IconButton(
+                                        tooltip:
+                                            'Abrir configurações do aplicativo',
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: () async {
+                                          await openAppSettings();
+                                          await _refreshBackgroundLocationPermission();
+                                        },
+                                        icon: const Icon(
+                                          Icons.settings_outlined,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
+                          const SizedBox(height: 24),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceAround,
+                            children: [
+                              _stat(
+                                _rideStarted
+                                    ? _formatDuration(_seconds)
+                                    : '--:--:--',
+                                'DURAÇÃO',
+                              ),
+                              _stat(
+                                '${(_distanceMeters / 1000).toStringAsFixed(2)} km',
+                                'DISTÂNCIA',
+                              ),
+                              _stat(
+                                '${_currentSpeedKmh.toStringAsFixed(1)} km/h',
+                                'VELOCIDADE',
+                              ),
+                            ],
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 24),
+                          if (!_rideStarted)
+                            SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton.icon(
+                                onPressed: _saving || _loadingBikes || _starting
+                                    ? null
+                                    : _startRide,
+                                icon: _starting
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Icon(Icons.play_arrow),
+                                label: Text(
+                                  _starting
+                                      ? 'PREPARANDO GPS...'
+                                      : 'INICIAR VIAGEM',
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: HomePage.laranja,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 16,
+                                  ),
+                                ),
+                              ),
+                            )
+                          else
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: _saving ? null : _togglePause,
+                                    icon: Icon(
+                                      _paused ? Icons.play_arrow : Icons.pause,
+                                    ),
+                                    label: Text(_paused ? 'RETOMAR' : 'PAUSAR'),
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 16,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: ElevatedButton.icon(
+                                    onPressed: _saving ? null : _finishRide,
+                                    icon: _saving
+                                        ? const SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: Colors.white,
+                                            ),
+                                          )
+                                        : const Icon(Icons.stop),
+                                    label: Text(
+                                      _saving ? 'SALVANDO...' : 'FINALIZAR',
+                                    ),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: Colors.red,
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 16,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                        ],
+                      ),
                     ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -1121,4 +1233,312 @@ class _ActiveRidePageState extends State<ActiveRidePage>
       ),
     );
   }
+
+  Widget _buildWatchLayout(BuildContext context) {
+    final bike = _bikes.where(
+      (item) => item['id'].toString() == _selectedBikeId,
+    );
+    final bikeName = bike.isEmpty
+        ? 'Moto não informada'
+        : bike.first['modelo'].toString();
+    return SafeArea(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final mapHeight = (constraints.maxHeight * .32).clamp(72.0, 118.0);
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.watch_rounded,
+                      color: HomePage.laranja,
+                      size: 17,
+                    ),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        _rideStarted ? 'VIAGEM' : 'NOVA VIAGEM',
+                        style: const TextStyle(
+                          color: HomePage.laranja,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Voltar ao celular',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => setState(() => _watchLayout = false),
+                      icon: const Icon(Icons.phone_android_rounded, size: 18),
+                    ),
+                  ],
+                ),
+                SizedBox(
+                  height: mapHeight,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: _buildWatchMap(),
+                  ),
+                ),
+                const SizedBox(height: 5),
+                if (!_rideStarted) ...[
+                  Expanded(
+                    child: ListView(
+                      padding: EdgeInsets.zero,
+                      children: [
+                        TextField(
+                          controller: _titleController,
+                          decoration: const InputDecoration(
+                            labelText: 'Nome da viagem',
+                            isDense: true,
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 9,
+                            ),
+                          ),
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        const SizedBox(height: 6),
+                        DropdownButtonFormField<String>(
+                          value: _selectedBikeId,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Motocicleta',
+                            isDense: true,
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                          ),
+                          items: _bikes
+                              .map(
+                                (bike) => DropdownMenuItem(
+                                  value: bike['id'].toString(),
+                                  child: Text(
+                                    bike['modelo']?.toString() ?? 'Moto',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: _loadingBikes
+                              ? null
+                              : (id) => setState(() => _selectedBikeId = id),
+                        ),
+                        if (_gpsError != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              _gpsError!,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.orangeAccent,
+                                fontSize: 9,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: _saving || _starting || _loadingBikes
+                          ? null
+                          : _startRide,
+                      icon: _starting
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.play_arrow_rounded, size: 17),
+                      label: Text(
+                        _starting ? 'PREPARANDO GPS' : 'INICIAR VIAGEM',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: HomePage.laranja,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size.fromHeight(38),
+                        padding: EdgeInsets.zero,
+                      ),
+                    ),
+                  ),
+                ] else ...[
+                  Text(
+                    _paused ? 'PAUSADA' : 'EM ANDAMENTO',
+                    style: const TextStyle(
+                      color: HomePage.laranja,
+                      fontSize: 9,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: .8,
+                    ),
+                  ),
+                  Text(
+                    _formatDuration(_seconds),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontFamily: 'monospace',
+                      fontSize: 24,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  Text(
+                    _titleController.text.trim().isEmpty
+                        ? bikeName
+                        : _titleController.text.trim(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white70, fontSize: 10),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        _watchMetric(
+                          (_distanceMeters / 1000).toStringAsFixed(2),
+                          'KM',
+                        ),
+                        _watchMetric(
+                          _currentSpeedKmh.toStringAsFixed(1),
+                          'KM/H',
+                        ),
+                      ],
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: _saving ? null : _togglePause,
+                          icon: Icon(
+                            _paused
+                                ? Icons.play_arrow_rounded
+                                : Icons.pause_rounded,
+                            size: 16,
+                          ),
+                          label: Text(
+                            _paused ? 'RETOMAR' : 'PAUSAR',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: HomePage.laranja,
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size.fromHeight(36),
+                            padding: EdgeInsets.zero,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      IconButton.filled(
+                        onPressed: _saving ? null : _finishRide,
+                        tooltip: 'Finalizar e salvar',
+                        style: IconButton.styleFrom(
+                          backgroundColor: Colors.red,
+                          foregroundColor: Colors.white,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        icon: const Icon(Icons.stop_rounded, size: 18),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildWatchMap() => FlutterMap(
+    mapController: _mapController,
+    options: MapOptions(
+      initialCenter: _currentPosition == null
+          ? const LatLng(0, 0)
+          : LatLng(_currentPosition!.latitude, _currentPosition!.longitude),
+      initialZoom: _currentPosition == null ? 2 : 16,
+      onMapReady: () {
+        _mapReady = true;
+        final position = _currentPosition;
+        if (position != null)
+          _mapController.move(
+            LatLng(position.latitude, position.longitude),
+            16,
+          );
+      },
+    ),
+    children: [
+      TileLayer(
+        urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        userAgentPackageName: 'br.com.stravamotos.app',
+      ),
+      if (_track.length > 1)
+        PolylineLayer(
+          polylines: [
+            Polyline(points: _track, strokeWidth: 4, color: HomePage.laranja),
+          ],
+        ),
+      if (_currentPosition != null)
+        MarkerLayer(
+          markers: [
+            Marker(
+              point: LatLng(
+                _currentPosition!.latitude,
+                _currentPosition!.longitude,
+              ),
+              width: 20,
+              height: 20,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1D75F0),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 3),
+                ),
+              ),
+            ),
+          ],
+        ),
+      const RichAttributionWidget(
+        attributions: [TextSourceAttribution('© OpenStreetMap contributors')],
+      ),
+    ],
+  );
+
+  Widget _watchMetric(String value, String label) => Column(
+    children: [
+      Text(
+        value,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 25,
+          fontWeight: FontWeight.w900,
+        ),
+      ),
+      Text(
+        label,
+        style: const TextStyle(
+          color: HomePage.verde,
+          fontSize: 10,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 1,
+        ),
+      ),
+    ],
+  );
 }

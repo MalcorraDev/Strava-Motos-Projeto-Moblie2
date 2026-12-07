@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/strava_api.dart';
 import '../services/app_preferences.dart';
 import 'home_page.dart';
+import 'legal_page.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -73,6 +74,143 @@ class _ProfilePageState extends State<ProfilePage> {
       if (mounted) setState(() => _activatingPremium = false);
     }
   }
+
+  Future<void> _showPremiumPaywall() async {
+    final activate = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(
+          Icons.workspace_premium_rounded,
+          color: HomePage.laranja,
+          size: 34,
+        ),
+        title: const Text('Conheça o Moto Ride Premium'),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _paywallComparisonHeader(),
+                _paywallComparisonRow(
+                  'Registrar viagens GPS',
+                  free: true,
+                  premium: true,
+                ),
+                _paywallComparisonRow(
+                  'Histórico e métricas básicas',
+                  free: true,
+                  premium: true,
+                ),
+                _paywallComparisonRow(
+                  'Cadastro de motocicletas',
+                  free: true,
+                  premium: true,
+                ),
+                _paywallComparisonRow(
+                  'Consumo médio km/L',
+                  free: false,
+                  premium: true,
+                ),
+                _paywallComparisonRow(
+                  'Estimativa de combustível',
+                  free: false,
+                  premium: true,
+                ),
+                _paywallComparisonRow(
+                  'Salvar viagens para consultar offline',
+                  free: false,
+                  premium: true,
+                ),
+                _paywallComparisonRow(
+                  'Relatório de desempenho · 6 meses',
+                  free: false,
+                  premium: true,
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Demonstração: R\$ 0,00, sem cobrança. A ativação depende da liberação da conta pela API. Ainda não há assinatura ou pagamento pela loja.',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Agora não'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: HomePage.laranja,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Ativar teste · R\$ 0,00'),
+          ),
+        ],
+      ),
+    );
+    if (activate == true && mounted) await _activatePremiumTest();
+  }
+
+  Widget _paywallComparisonHeader() => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Row(
+      children: [
+        const Expanded(flex: 6, child: Text('RECURSO')),
+        _paywallPlanLabel('FREE'),
+        _paywallPlanLabel('PREMIUM'),
+      ],
+    ),
+  );
+
+  Widget _paywallPlanLabel(String label) => SizedBox(
+    width: 58,
+    child: Text(
+      label,
+      textAlign: TextAlign.center,
+      style: const TextStyle(
+        color: HomePage.laranja,
+        fontSize: 9,
+        fontWeight: FontWeight.w900,
+        letterSpacing: .5,
+      ),
+    ),
+  );
+
+  Widget _paywallComparisonRow(
+    String feature, {
+    required bool free,
+    required bool premium,
+  }) => Container(
+    padding: const EdgeInsets.symmetric(vertical: 9),
+    decoration: BoxDecoration(
+      border: Border(
+        top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+      ),
+    ),
+    child: Row(
+      children: [
+        Expanded(
+          flex: 6,
+          child: Text(feature, style: const TextStyle(fontSize: 12)),
+        ),
+        _paywallCheck(free),
+        _paywallCheck(premium),
+      ],
+    ),
+  );
+
+  Widget _paywallCheck(bool available) => SizedBox(
+    width: 58,
+    child: Icon(
+      available ? Icons.check_circle_rounded : Icons.remove_circle_outline,
+      color: available ? HomePage.verde : Colors.white38,
+      size: 18,
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -269,7 +407,7 @@ class _ProfilePageState extends State<ProfilePage> {
                             child: ElevatedButton.icon(
                               onPressed: _activatingPremium
                                   ? null
-                                  : _activatePremiumTest,
+                                  : _showPremiumPaywall,
                               icon: _activatingPremium
                                   ? const SizedBox(
                                       width: 16,
@@ -348,6 +486,40 @@ class _ProfilePageState extends State<ProfilePage> {
                       ),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () => AppPreferences.setWatchMode(true),
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  const Text(
+                    'Legal e privacidade',
+                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 10),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.description_outlined),
+                      title: const Text('Termos de uso'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              const LegalPage(kind: LegalDocumentKind.terms),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.privacy_tip_outlined),
+                      title: const Text('Política de privacidade'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              const LegalPage(kind: LegalDocumentKind.privacy),
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 22),

@@ -5,10 +5,18 @@ class AppPreferences {
   static const _boxName = 'app_preferences';
   static const _darkModeKey = 'dark_mode_v2';
   static const _watchModeKey = 'watch_mode';
+  static const _termsAcceptanceKey = 'accepted_terms_version';
+  static const termsVersion = '2026-12-06-v1';
   static final ValueNotifier<ThemeMode> themeMode = ValueNotifier(
     ThemeMode.dark,
   );
   static final ValueNotifier<bool> watchMode = ValueNotifier(false);
+
+  static bool get hasAcceptedCurrentTerms =>
+      Hive.box(_boxName).get(_termsAcceptanceKey) == termsVersion;
+
+  static Future<void> acceptCurrentTerms() =>
+      Hive.box(_boxName).put(_termsAcceptanceKey, termsVersion);
 
   static Future<void> initialize() async {
     final box = await Hive.openBox(_boxName);

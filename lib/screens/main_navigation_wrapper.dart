@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import '../services/app_preferences.dart';
+import 'active_ride_page.dart';
 import 'home_page.dart';
 import 'routes_page.dart';
 import 'bikes_page.dart';
@@ -152,9 +153,7 @@ class _WatchPreviewShell extends StatelessWidget {
                         child: SizedBox(
                           width: side,
                           height: side,
-                          child: const MainNavigationWrapper(
-                            watchPreview: true,
-                          ),
+                          child: const _WatchRidePreview(),
                         ),
                       ),
                     ),
@@ -183,4 +182,84 @@ class _WatchPreviewShell extends StatelessWidget {
       ),
     );
   }
+}
+
+class _WatchRidePreview extends StatelessWidget {
+  const _WatchRidePreview();
+
+  @override
+  Widget build(BuildContext context) {
+    return Navigator(
+      onGenerateRoute: (_) => MaterialPageRoute<void>(
+        builder: (_) => const _WatchRideStartScreen(),
+      ),
+    );
+  }
+}
+
+class _WatchRideStartScreen extends StatelessWidget {
+  const _WatchRideStartScreen();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(15),
+    child: Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        const Icon(
+          Icons.two_wheeler_rounded,
+          color: HomePage.laranja,
+          size: 30,
+        ),
+        const SizedBox(height: 9),
+        const Text(
+          'MOTO RIDE',
+          style: TextStyle(
+            color: HomePage.laranja,
+            fontSize: 10,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 1.2,
+          ),
+        ),
+        const SizedBox(height: 5),
+        const Text(
+          'Pronto para rodar?',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 5),
+        const Text(
+          'A viagem será registrada pelo GPS do celular.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Colors.white60, fontSize: 9, height: 1.3),
+        ),
+        const SizedBox(height: 14),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const ActiveRidePage(initialWatchLayout: true),
+              ),
+            ),
+            icon: const Icon(Icons.play_arrow_rounded, size: 16),
+            label: const Text(
+              'INICIAR VIAGEM',
+              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900),
+            ),
+            style: FilledButton.styleFrom(
+              backgroundColor: HomePage.laranja,
+              foregroundColor: Colors.white,
+              minimumSize: const Size.fromHeight(40),
+              padding: EdgeInsets.zero,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }
